@@ -433,7 +433,17 @@
     "/bookings": {
       "post": {
         "operationId": "BookingsController_createHold",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Unique idempotency key (UUID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -449,10 +459,13 @@
             "description": "Hold created successfully"
           },
           "400": {
-            "description": "Validation failed or start time in past"
+            "description": "Validation failed or Idempotency-Key missing"
           },
           "409": {
-            "description": "Slot unavailable or hold limit reached"
+            "description": "Slot unavailable, hold limit reached, or request in progress"
+          },
+          "422": {
+            "description": "Idempotency key reused with different payload"
           }
         },
         "security": [

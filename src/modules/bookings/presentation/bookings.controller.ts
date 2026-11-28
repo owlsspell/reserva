@@ -6,13 +6,15 @@ import {
   Query,
   Body,
   UseGuards,
+  UseInterceptors,
   Req,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiHeader } from '@nestjs/swagger';
 import { Request } from 'express';
 import { JwtAuthGuard } from '../../users/presentation/guards/jwt-auth.guard';
+import { IdempotencyInterceptor } from '../../../common/idempotency/idempotency.interceptor';
 import { CreateHoldUseCase } from '../application/create-hold.use-case';
 import { GetBookingsUseCase } from '../application/get-bookings.use-case';
 import { GetBookingByIdUseCase } from '../application/get-booking-by-id.use-case';
@@ -51,11 +53,21 @@ export class BookingsController {
   }
 
   @Post()
+  @UseInterceptors(IdempotencyInterceptor)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create a booking hold' })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    description: 'Unique idempotency key (UUID)',
+  })
   @ApiResponse({ status: 201, description: 'Hold created successfully' })
-  @ApiResponse({ status: 400, description: 'Validation failed or start time in past' })
-  @ApiResponse({ status: 409, description: 'Slot unavailable or hold limit reached' })
+  @ApiResponse({ status: 400, description: 'Validation failed or Idempotency-Key missing' })
+  @ApiResponse({
+    status: 409,
+    description: 'Slot unavailable, hold limit reached, or request in progress',
+  })
+  @ApiResponse({ status: 422, description: 'Idempotency key reused with different payload' })
   async createHold(@Req() req: Request & { user: JwtPayload }, @Body() dto: CreateBookingDto) {
     const booking = await this.createHoldUseCase.execute({
       userId: req.user.sub,

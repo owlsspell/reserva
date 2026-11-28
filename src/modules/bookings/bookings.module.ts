@@ -11,9 +11,10 @@ import { CancelBookingUseCase } from './application/cancel-booking.use-case';
 import { BookingsController } from './presentation/bookings.controller';
 import { CLOCK } from '../../common/time/clock';
 import { SystemClock } from '../../common/time/system-clock';
+import { IdempotencyModule } from '../../common/idempotency/idempotency.module';
 
 @Module({
-  imports: [DatabaseModule, ResourcesModule, UsersModule],
+  imports: [DatabaseModule, ResourcesModule, UsersModule, IdempotencyModule],
   controllers: [BookingsController],
   providers: [
     {

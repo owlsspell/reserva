@@ -15,6 +15,7 @@ model User {
   createdAt    DateTime @default(now()) @map("created_at")
   tokens       RefreshToken[]
   bookings     Booking[]
+  idempotencyKeys IdempotencyKey[]
 
   @@map("users")
 }
@@ -103,5 +104,23 @@ model Booking {
   @@index([resourceId, startsAt])
   @@index([status, holdExpiresAt])
   @@map("bookings")
+}
+
+model IdempotencyKey {
+  userId         String    @map("user_id")
+  key            String
+  endpoint       String
+  requestHash    String    @map("request_hash")
+  responseStatus Int?      @map("response_status")
+  responseBody   Json?     @map("response_body")
+  lockedAt       DateTime  @default(now()) @map("locked_at") @db.Timestamptz
+  completedAt    DateTime? @map("completed_at") @db.Timestamptz
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, key])
+  @@index([expiresAt])
+  @@map("idempotency_keys")
 }
 
