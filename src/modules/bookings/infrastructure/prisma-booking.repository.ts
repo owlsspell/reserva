@@ -80,7 +80,7 @@ export class PrismaBookingRepository implements BookingRepository {
     bookingId: string,
     userId: string,
     isAdmin: boolean,
-    _outboxEvent: {
+    outboxEvent: {
       aggregateType: string;
       aggregateId: string;
       type: string;
@@ -110,13 +110,22 @@ export class PrismaBookingRepository implements BookingRepository {
         },
       });
 
+      await tx.outboxEvent.create({
+        data: {
+          aggregateType: outboxEvent.aggregateType,
+          aggregateId: outboxEvent.aggregateId,
+          type: outboxEvent.type,
+          payload: outboxEvent.payload as unknown as Prisma.InputJsonValue,
+        },
+      });
+
       return this.toDomain(updatedRecord);
     });
   }
 
   async createHold(
     booking: Booking,
-    _outboxEvent: {
+    outboxEvent: {
       aggregateType: string;
       aggregateId: string;
       type: string;
@@ -176,6 +185,16 @@ export class PrismaBookingRepository implements BookingRepository {
             holdExpiresAt: booking.holdExpiresAt,
             amountMinor: booking.amount.amountMinor,
             currency: booking.amount.currency,
+          },
+        });
+
+        // 3d. INSERT outbox event
+        await tx.outboxEvent.create({
+          data: {
+            aggregateType: outboxEvent.aggregateType,
+            aggregateId: outboxEvent.aggregateId,
+            type: outboxEvent.type,
+            payload: outboxEvent.payload as unknown as Prisma.InputJsonValue,
           },
         });
       });

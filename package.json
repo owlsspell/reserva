@@ -28,7 +28,8 @@
     "prepare": "husky",
     "verify": "pnpm lint && pnpm typecheck && pnpm test",
     "openapi:export": "ts-node -r tsconfig-paths/register src/scripts/export-openapi.ts",
-    "db:seed": "prisma db seed"
+    "db:seed": "prisma db seed",
+    "worker": "ts-node -r tsconfig-paths/register src/worker.ts"
   },
   "prisma": {
     "seed": "ts-node -r tsconfig-paths/register prisma/seed.ts"
@@ -44,8 +45,10 @@
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "argon2": "^0.45.2",
+    "bullmq": "^6.7.10",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
+    "ioredis": "^6.1.0",
     "nestjs-pino": "5.3.2",
     "pg": "^8.23.1",
     "pino": "10.4.0",

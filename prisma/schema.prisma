@@ -124,3 +124,19 @@ model IdempotencyKey {
   @@map("idempotency_keys")
 }
 
+model OutboxEvent {
+  id            String    @id @default(uuid())
+  aggregateType String    @map("aggregate_type")
+  aggregateId   String    @map("aggregate_id")
+  type          String
+  payload       Json      @db.JsonB
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  publishedAt   DateTime? @map("published_at") @db.Timestamptz
+  attempts      Int       @default(0)
+  lastError     String?   @map("last_error")
+
+  @@index([createdAt], map: "outbox_events_created_at_idx")
+  @@map("outbox_events")
+}
+
+
