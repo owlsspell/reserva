@@ -98,15 +98,37 @@ export class Booking {
     return new Booking(props);
   }
 
+  /**
+   * True when this is a held booking whose deadline has passed. The deadline itself counts as
+   * expired (`>=`), the same rule the DB uses (`hold_expires_at <= NOW()`) in the sweeper,
+   * lazy expiry and the active-holds count, so every layer agrees on the exact millisecond.
+   */
+  isHoldExpired(clock: Clock): boolean {
+    return (
+      this.props.status === 'held' && clock.now().getTime() >= this.props.holdExpiresAt.getTime()
+    );
+  }
+
+  /**
+   * The booking as a reader sees it at `clock.now()`: a hold past its deadline is 'expired'
+   * even if the delayed job / sweeper has not persisted that yet. Pure: returns `this` when
+   * nothing changes, otherwise a copy, and never mutates this instance.
+   */
+  withEffectiveStatus(clock: Clock): Booking {
+    if (!this.isHoldExpired(clock)) return this;
+    return Booking.reconstitute({ ...this.props, status: 'expired' });
+  }
+
   confirm(clock: Clock): void {
     if (this.props.status !== 'held') {
       throw new InvalidStateTransitionError(this.props.status, 'confirmed');
     }
-    if (clock.now().getTime() > this.props.holdExpiresAt.getTime()) {
+    const now = clock.now();
+    if (now.getTime() >= this.props.holdExpiresAt.getTime()) {
       throw new InvalidStateTransitionError('expired', 'confirmed');
     }
     this.props.status = 'confirmed';
-    this.props.updatedAt = clock.now();
+    this.props.updatedAt = now;
   }
 
   cancel(clock: Clock): void {

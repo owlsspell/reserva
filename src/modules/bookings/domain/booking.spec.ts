@@ -81,4 +81,82 @@ describe('Booking Aggregate', () => {
     booking.expire(clock);
     expect(booking.status).toBe('expired');
   });
+
+  describe('hold expiry semantics', () => {
+    const at = (iso: string) => new FakeClock(new Date(iso));
+    // createHold at baseTime with ttl 600s => holdExpiresAt = 08:10:00.000Z
+    const freshHold = () =>
+      Booking.createHold(validHoldInput, at('2026-12-01T08:00:00Z'), pricingPolicy);
+
+    it('confirm succeeds one millisecond before the deadline', () => {
+      const booking = freshHold();
+      booking.confirm(at('2026-12-01T08:09:59.999Z'));
+      expect(booking.status).toBe('confirmed');
+    });
+
+    it('confirm is rejected exactly at the deadline (same rule as the DB: hold_expires_at <= NOW())', () => {
+      const booking = freshHold();
+      expect(() => booking.confirm(at('2026-12-01T08:10:00.000Z'))).toThrow(
+        InvalidStateTransitionError,
+      );
+      expect(booking.status).toBe('held');
+    });
+
+    it('confirm is rejected after the deadline', () => {
+      const booking = freshHold();
+      expect(() => booking.confirm(at('2026-12-01T08:10:01Z'))).toThrow(
+        InvalidStateTransitionError,
+      );
+    });
+
+    it('isHoldExpired: false before, true at and after the deadline', () => {
+      const booking = freshHold();
+      expect(booking.isHoldExpired(at('2026-12-01T08:09:59.999Z'))).toBe(false);
+      expect(booking.isHoldExpired(at('2026-12-01T08:10:00.000Z'))).toBe(true);
+      expect(booking.isHoldExpired(at('2026-12-01T09:00:00Z'))).toBe(true);
+    });
+
+    it('isHoldExpired is false for non-held bookings regardless of the deadline', () => {
+      const booking = freshHold();
+      booking.confirm(at('2026-12-01T08:05:00Z'));
+      expect(booking.isHoldExpired(at('2026-12-01T09:00:00Z'))).toBe(false);
+    });
+
+    it('withEffectiveStatus returns the same instance while the hold is active', () => {
+      const booking = freshHold();
+      expect(booking.withEffectiveStatus(at('2026-12-01T08:05:00Z'))).toBe(booking);
+    });
+
+    it('withEffectiveStatus returns an expired copy for a stale hold without mutating the original', () => {
+      const booking = freshHold();
+      const view = booking.withEffectiveStatus(at('2026-12-01T08:10:00.000Z'));
+
+      expect(view).not.toBe(booking);
+      expect(view.status).toBe('expired');
+      expect(booking.status).toBe('held');
+
+      expect(view.id).toBe(booking.id);
+      expect(view.userId).toBe(booking.userId);
+      expect(view.resourceId).toBe(booking.resourceId);
+      expect(view.amount.amountMinor).toBe(booking.amount.amountMinor);
+      expect(view.holdExpiresAt).toEqual(booking.holdExpiresAt);
+      expect(view.updatedAt).toEqual(booking.updatedAt);
+    });
+
+    it('withEffectiveStatus leaves cancelled / confirmed / expired bookings alone', () => {
+      const late = at('2026-12-01T09:00:00Z');
+
+      const confirmed = freshHold();
+      confirmed.confirm(at('2026-12-01T08:05:00Z'));
+      expect(confirmed.withEffectiveStatus(late)).toBe(confirmed);
+
+      const cancelled = freshHold();
+      cancelled.cancel(at('2026-12-01T08:05:00Z'));
+      expect(cancelled.withEffectiveStatus(late)).toBe(cancelled);
+
+      const expired = freshHold();
+      expired.expire(at('2026-12-01T08:11:00Z'));
+      expect(expired.withEffectiveStatus(late)).toBe(expired);
+    });
+  });
 });

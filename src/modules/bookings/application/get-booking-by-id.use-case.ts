@@ -2,7 +2,6 @@ import { Injectable, Inject, NotFoundException } from '@nestjs/common';
 import { BOOKING_REPOSITORY, BookingRepository } from './booking.repository';
 import { Booking } from '../domain/booking';
 import { CLOCK, Clock } from '../../../common/time/clock';
-import { HoldExpiredError } from '../domain/booking-errors';
 
 @Injectable()
 export class GetBookingByIdUseCase {
@@ -22,14 +21,7 @@ export class GetBookingByIdUseCase {
       throw new NotFoundException('Booking not found');
     }
 
-    // Lazy expiry check for reads
-    if (
-      booking.status === 'held' &&
-      booking.holdExpiresAt.getTime() <= this.clock.now().getTime()
-    ) {
-      throw new HoldExpiredError('Booking hold has expired');
-    }
-
-    return booking;
+    // A stale hold is reported as 'expired' (pure, no DB write). Confirm still rejects it in the domain.
+    return booking.withEffectiveStatus(this.clock);
   }
 }
