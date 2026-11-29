@@ -29,6 +29,8 @@ export interface BookingRepository {
       payload: unknown;
     },
   ): Promise<Booking | null>;
+  expireStaleHoldsBatch(limit?: number): Promise<number>;
+  expireBooking(bookingId: string): Promise<boolean>;
 }
 
 export const BOOKING_REPOSITORY = Symbol('BOOKING_REPOSITORY');

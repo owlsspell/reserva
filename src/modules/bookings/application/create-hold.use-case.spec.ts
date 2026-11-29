@@ -35,6 +35,13 @@ class FakeBookingRepository implements BookingRepository {
   async cancel(): Promise<Booking | null> {
     return null;
   }
+  async expireStaleHoldsBatch(): Promise<number> {
+    return 0;
+  }
+
+  async expireBooking(): Promise<boolean> {
+    return false;
+  }
 }
 
 class FakeGetResourceUseCase {

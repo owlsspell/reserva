@@ -6,6 +6,7 @@ import { CLOCK, Clock } from '../../../common/time/clock';
 import { GetResourceUseCase } from '../../resources/application/get-resource.use-case';
 import { OpeningHoursPolicy } from '../../resources/domain/opening-hours.policy';
 import { HoldLimitReachedError, SlotUnavailableError } from '../domain/booking-errors';
+import { HoldExpiryService } from '../infrastructure/hold-expiry.service';
 import { randomUUID } from 'crypto';
 
 export interface CreateHoldCommand {
@@ -26,6 +27,7 @@ export class CreateHoldUseCase {
     @Inject(BOOKING_REPOSITORY) private readonly bookingRepository: BookingRepository,
     private readonly getResourceUseCase: GetResourceUseCase,
     @Inject(CLOCK) private readonly clock: Clock,
+    private readonly holdExpiryService?: HoldExpiryService,
   ) {}
 
   async execute(command: CreateHoldCommand): Promise<Booking> {
@@ -82,6 +84,9 @@ export class CreateHoldUseCase {
     // The repository re-checks the limit atomically inside the transaction;
     // the pre-check above is only a cheap fast-fail.
     await this.bookingRepository.createHold(booking, outboxEvent, this.maxActiveHolds);
+    if (this.holdExpiryService) {
+      await this.holdExpiryService.scheduleExpiry(booking.id, booking.holdExpiresAt);
+    }
 
     return booking;
   }
