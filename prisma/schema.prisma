@@ -97,13 +97,32 @@ model Booking {
   updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz
   version       Int       @default(1)
 
-  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  resource Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resource Resource  @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  payments Payment[]
 
   @@index([userId, createdAt(sort: Desc), id(sort: Desc)])
   @@index([resourceId, startsAt])
   @@index([status, holdExpiresAt])
   @@map("bookings")
+}
+
+model Payment {
+  id                String    @id @default(uuid())
+  bookingId         String    @map("booking_id")
+  provider          String    @default("stripe")
+  providerPaymentId String    @unique @map("provider_payment_id")
+  status            String    @default("pending")
+  amountMinor       Int       @map("amount_minor")
+  currency          String    @default("UAH")
+  refundedMinor     Int       @default(0) @map("refunded_minor")
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId])
+  @@map("payments")
 }
 
 model IdempotencyKey {

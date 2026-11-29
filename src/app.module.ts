@@ -12,6 +12,7 @@ import { UsersModule } from './modules/users/users.module';
 import { ResourcesModule } from './modules/resources/resources.module';
 import { BookingsModule } from './modules/bookings/bookings.module';
 import { OutboxModule } from './modules/outbox/outbox.module';
+import { PaymentsModule } from './modules/payments/payments.module';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { OutboxModule } from './modules/outbox/outbox.module';
     ResourcesModule,
     BookingsModule,
     OutboxModule,
+    PaymentsModule,
     LoggerModule.forRoot({
       pinoHttp: {
         transport:
