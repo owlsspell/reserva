@@ -11,6 +11,22 @@ import {
 } from '../../../infrastructure/database/cursor-pagination.helper';
 import { Prisma, Booking as PrismaBookingModel } from '@prisma/client';
 
+/**
+ * Interactive transaction limits. Prisma defaults (maxWait 2s / timeout 5s) are too tight
+ * when requests queue on the per-user / per-resource advisory locks.
+ */
+const TX_OPTIONS = { maxWait: 5_000, timeout: 15_000 } as const;
+
+const EXCLUSION_VIOLATION = /23P01|bookings_no_overlap/;
+
+/** Postgres exclusion_violation (SQLSTATE 23P01) in any shape Prisma may wrap it in. */
+function isExclusionViolation(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const meta = (error as { meta?: unknown }).meta;
+  const haystack = error.message + (meta ? JSON.stringify(meta) : '');
+  return EXCLUSION_VIOLATION.test(haystack);
+}
+
 @Injectable()
 export class PrismaBookingRepository implements BookingRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -29,13 +45,49 @@ export class PrismaBookingRepository implements BookingRepository {
     });
   }
 
+  /**
+   * Single place that expires held bookings. `picked` must be a `SELECT id FROM bookings ... FOR UPDATE`
+   * fragment. Status transition and outbox event are written in ONE statement, so they can never
+   * diverge, and the `status = 'held'` re-check makes the transition atomic against concurrent
+   * cancel/confirm.
+   * NB: outbox_events.id has no DB default (uuid() is client-side in Prisma), so it is generated here.
+   */
+  private async expireHeld(client: Prisma.TransactionClient, picked: Prisma.Sql): Promise<number> {
+    const rows = await client.$queryRaw<{ count: number }[]>`
+      WITH picked AS (${picked}),
+      updated AS (
+        UPDATE bookings b
+        SET status = 'expired', updated_at = NOW(), version = b.version + 1
+        FROM picked p
+        WHERE b.id = p.id AND b.status = 'held'
+        RETURNING b.id, b.user_id, b.resource_id
+      ),
+      outbox AS (
+        INSERT INTO outbox_events (id, aggregate_type, aggregate_id, type, payload)
+        SELECT
+          gen_random_uuid()::text,
+          'booking',
+          u.id,
+          'booking.expired',
+          jsonb_build_object(
+            'bookingId', u.id,
+            'userId', u.user_id,
+            'resourceId', u.resource_id,
+            'expiredAt', to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+          )
+        FROM updated u
+      )
+      SELECT COUNT(*)::int AS count FROM updated
+    `;
+    return rows[0]?.count ?? 0;
+  }
+
   async countActiveHolds(userId: string): Promise<number> {
-    const now = new Date();
     return this.prisma.booking.count({
       where: {
         userId,
         status: 'held',
-        holdExpiresAt: { gt: now },
+        holdExpiresAt: { gt: new Date() },
       },
     });
   }
@@ -59,21 +111,41 @@ export class PrismaBookingRepository implements BookingRepository {
     const { userId, limit, cursor, filters } = params;
     const decodedCursor = decodeCursor(cursor);
 
+    // Keyset pagination on (created_at DESC, id DESC): matches the
+    // bookings_user_id_created_at_id_idx index and gives a real "newest first" order
+    // (ids are random UUIDv4, so ordering by id alone is not chronological).
+    // Legacy id-only cursors have no createdAt and are ignored (list restarts from page 1).
+    const cursorAt = decodedCursor?.createdAt ? new Date(decodedCursor.createdAt) : undefined;
+    const cursorFilter: Prisma.BookingWhereInput =
+      decodedCursor && cursorAt && !Number.isNaN(cursorAt.getTime())
+        ? {
+            OR: [
+              { createdAt: { lt: cursorAt } },
+              { createdAt: cursorAt, id: { lt: decodedCursor.id } },
+            ],
+          }
+        : {};
+
     const where: Prisma.BookingWhereInput = {
       userId,
       status: filters.status,
       startsAt: filters.from ? { gte: filters.from } : undefined,
       endsAt: filters.to ? { lte: filters.to } : undefined,
-      id: decodedCursor ? { lt: decodedCursor.id } : undefined,
+      ...cursorFilter,
     };
 
     const records = await this.prisma.booking.findMany({
       where,
-      orderBy: { id: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
     });
 
-    return processPaginatedRecords(records, limit, (r) => this.toDomain(r));
+    return processPaginatedRecords(
+      records,
+      limit,
+      (r) => this.toDomain(r),
+      (r) => ({ id: r.id, createdAt: r.createdAt.toISOString() }),
+    );
   }
 
   async cancel(
@@ -88,27 +160,29 @@ export class PrismaBookingRepository implements BookingRepository {
     },
   ): Promise<Booking | null> {
     return this.prisma.$transaction(async (tx) => {
-      const where: Prisma.BookingWhereUniqueInput & Prisma.BookingWhereInput = {
-        id: bookingId,
-        status: { in: ['held', 'confirmed'] },
-        ...(isAdmin ? {} : { userId }),
-      };
+      const now = new Date();
 
-      const record = await tx.booking.findFirst({
-        where,
+      // Conditional update = atomic check-and-set. A concurrent expire/cancel/confirm that
+      // wins the row makes this match 0 rows (READ COMMITTED re-checks the WHERE after the lock wait).
+      const { count } = await tx.booking.updateMany({
+        where: {
+          id: bookingId,
+          status: { in: ['held', 'confirmed'] },
+          ...(isAdmin ? {} : { userId }),
+        },
+        data: {
+          status: 'cancelled',
+          cancelledAt: now,
+          updatedAt: now,
+          version: { increment: 1 },
+        },
       });
 
-      if (!record) {
+      if (count === 0) {
         return null;
       }
 
-      const updatedRecord = await tx.booking.update({
-        where: { id: bookingId },
-        data: {
-          status: 'cancelled',
-          updatedAt: new Date(),
-        },
-      });
+      const updatedRecord = await tx.booking.findUniqueOrThrow({ where: { id: bookingId } });
 
       await tx.outboxEvent.create({
         data: {
@@ -120,7 +194,7 @@ export class PrismaBookingRepository implements BookingRepository {
       });
 
       return this.toDomain(updatedRecord);
-    });
+    }, TX_OPTIONS);
   }
 
   async createHold(
@@ -163,15 +237,21 @@ export class PrismaBookingRepository implements BookingRepository {
           throw new HoldLimitReachedError('Maximum active holds limit reached');
         }
 
-        // 3b. Lazy expiry: free stale holds that block this interval
-        await tx.$executeRaw`
-          UPDATE bookings
-          SET status = 'expired', updated_at = NOW()
-          WHERE resource_id = ${resourceId}
-            AND status = 'held'
-            AND hold_expires_at <= NOW()
-            AND tstzrange(starts_at, ends_at, '[)') && tstzrange(${startsAt}::timestamptz, ${endsAt}::timestamptz, '[)')
-        `;
+        // 3b. Lazy expiry: free stale holds that block this interval (and emit booking.expired for them).
+        // clock_timestamp(), not NOW(): NOW() is frozen at transaction start and we may have waited on the locks.
+        // Plain FOR UPDATE (no SKIP LOCKED): if a concurrent cancel/confirm holds the row, wait for its outcome.
+        await this.expireHeld(
+          tx,
+          Prisma.sql`
+            SELECT id
+            FROM bookings
+            WHERE resource_id = ${resourceId}
+              AND status = 'held'
+              AND hold_expires_at <= clock_timestamp()
+              AND tstzrange(starts_at, ends_at, '[)') && tstzrange(${startsAt}::timestamptz, ${endsAt}::timestamptz, '[)')
+            FOR UPDATE
+          `,
+        );
 
         // 3c. INSERT booking
         await tx.booking.create({
@@ -197,20 +277,41 @@ export class PrismaBookingRepository implements BookingRepository {
             payload: outboxEvent.payload as unknown as Prisma.InputJsonValue,
           },
         });
-      });
+      }, TX_OPTIONS);
     } catch (error: unknown) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        (error.code === 'P2010' ||
-          error.message.includes('23P01') ||
-          (error.meta && JSON.stringify(error.meta).includes('23P01')))
-      ) {
-        throw new SlotUnavailableError('Selected time slot is already booked or held');
-      }
-      if (error instanceof Error && error.message.includes('23P01')) {
+      // Only a real exclusion violation means "slot taken". Other raw-query failures
+      // (P2010 for syntax/timeouts/etc.) must surface as the bugs they are.
+      if (isExclusionViolation(error)) {
         throw new SlotUnavailableError('Selected time slot is already booked or held');
       }
       throw error;
     }
+  }
+
+  async expireStaleHoldsBatch(limit = 500): Promise<number> {
+    return this.expireHeld(
+      this.prisma,
+      Prisma.sql`
+        SELECT id
+        FROM bookings
+        WHERE status = 'held' AND hold_expires_at <= NOW()
+        ORDER BY hold_expires_at
+        LIMIT ${limit}
+        FOR UPDATE SKIP LOCKED
+      `,
+    );
+  }
+
+  async expireBooking(bookingId: string): Promise<boolean> {
+    const count = await this.expireHeld(
+      this.prisma,
+      Prisma.sql`
+        SELECT id
+        FROM bookings
+        WHERE id = ${bookingId} AND status = 'held' AND hold_expires_at <= NOW()
+        FOR UPDATE
+      `,
+    );
+    return count > 0;
   }
 }
