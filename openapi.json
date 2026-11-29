@@ -587,6 +587,56 @@
         ]
       }
     },
+    "/bookings/{id}/payment-intent": {
+      "post": {
+        "operationId": "BookingsController_createPaymentIntent",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Unique idempotency key (UUID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Payment intent created successfully"
+          },
+          "404": {
+            "description": "Booking not found"
+          },
+          "409": {
+            "description": "Invalid state transition or request in progress"
+          },
+          "410": {
+            "description": "Booking hold expired"
+          },
+          "422": {
+            "description": "Idempotency key reused with different payload"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create or fetch PaymentIntent for booking",
+        "tags": [
+          "bookings"
+        ]
+      }
+    },
     "/bookings/{id}/cancel": {
       "post": {
         "operationId": "BookingsController_cancelBooking",

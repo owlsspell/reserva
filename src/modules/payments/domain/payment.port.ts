@@ -9,6 +9,7 @@ export interface PaymentIntentResult {
   providerPaymentId: string;
   clientSecret: string;
   status: string;
+  provider: string;
 }
 
 export interface RefundPaymentParams {

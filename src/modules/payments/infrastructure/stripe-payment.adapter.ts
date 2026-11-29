@@ -42,6 +42,7 @@ export class StripePaymentAdapter implements PaymentPort {
       providerPaymentId: paymentIntent.id,
       clientSecret: paymentIntent.client_secret ?? '',
       status: paymentIntent.status,
+      provider: 'stripe',
     };
   }
 

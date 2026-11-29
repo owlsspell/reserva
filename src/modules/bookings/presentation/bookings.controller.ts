@@ -23,6 +23,7 @@ import { CreateBookingDto } from './dto/create-booking.dto';
 import { ListBookingsQueryDto } from './dto/list-bookings.dto';
 import { JwtPayload } from '../../users/presentation/guards/jwt-auth.guard';
 import { Booking } from '../domain/booking';
+import { CreatePaymentIntentUseCase } from '../application/create-payment-intent.use-case';
 
 @ApiTags('bookings')
 @ApiBearerAuth()
@@ -34,6 +35,7 @@ export class BookingsController {
     private readonly getBookingsUseCase: GetBookingsUseCase,
     private readonly getBookingByIdUseCase: GetBookingByIdUseCase,
     private readonly cancelBookingUseCase: CancelBookingUseCase,
+    private readonly createPaymentIntentUseCase: CreatePaymentIntentUseCase,
   ) {}
 
   private mapBookingResponse(booking: Booking) {
@@ -114,6 +116,25 @@ export class BookingsController {
     const isAdmin = req.user.role === 'admin';
     const booking = await this.getBookingByIdUseCase.execute(id, req.user.sub, isAdmin);
     return this.mapBookingResponse(booking);
+  }
+
+  @Post(':id/payment-intent')
+  @UseInterceptors(IdempotencyInterceptor)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Create or fetch PaymentIntent for booking' })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    description: 'Unique idempotency key (UUID)',
+  })
+  @ApiResponse({ status: 200, description: 'Payment intent created successfully' })
+  @ApiResponse({ status: 404, description: 'Booking not found' })
+  @ApiResponse({ status: 410, description: 'Booking hold expired' })
+  @ApiResponse({ status: 409, description: 'Invalid state transition or request in progress' })
+  @ApiResponse({ status: 422, description: 'Idempotency key reused with different payload' })
+  async createPaymentIntent(@Req() req: Request & { user: JwtPayload }, @Param('id') id: string) {
+    const isAdmin = req.user.role === 'admin';
+    return await this.createPaymentIntentUseCase.execute(id, req.user.sub, isAdmin);
   }
 
   @Post(':id/cancel')

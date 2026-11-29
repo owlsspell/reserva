@@ -17,6 +17,7 @@ export class FakePaymentAdapter implements PaymentPort {
       providerPaymentId,
       clientSecret: `${providerPaymentId}_secret_fake`,
       status: 'requires_payment_method',
+      provider: 'stripe',
     };
     this.paymentIntents.set(providerPaymentId, result);
     return result;
