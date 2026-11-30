@@ -52,6 +52,6 @@ jobs:
       # - run: pnpm test:integration
       # - run: pnpm test:e2e
       - run: pnpm test:db:migrate
-      - run: pnpm test:concurrency
+      - run: pnpm test:integration
       - name: OpenAPI drift check
         run: pnpm openapi:export && git diff --exit-code openapi.json
