@@ -158,4 +158,18 @@ model OutboxEvent {
   @@map("outbox_events")
 }
 
+model WebhookEvent {
+  id              String    @id @default(uuid())
+  provider        String    @default("stripe")
+  providerEventId String    @map("provider_event_id")
+  type            String
+  payload         Json      @db.JsonB
+  receivedAt      DateTime  @default(now()) @map("received_at") @db.Timestamptz
+  processedAt     DateTime? @map("processed_at") @db.Timestamptz
+
+  @@unique([provider, providerEventId])
+  @@map("webhook_events")
+}
+
+
 

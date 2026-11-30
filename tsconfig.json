@@ -26,6 +26,7 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedIndexedAccess": true,
     "forceConsistentCasingInFileNames": true,
+    "esModuleInterop": true,
     "paths": {
       "@/*": ["src/*"]
     }

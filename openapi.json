@@ -674,6 +674,20 @@
           "bookings"
         ]
       }
+    },
+    "/webhooks/stripe": {
+      "post": {
+        "operationId": "WebhooksController_handleStripeWebhook",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Webhooks"
+        ]
+      }
     }
   },
   "info": {
