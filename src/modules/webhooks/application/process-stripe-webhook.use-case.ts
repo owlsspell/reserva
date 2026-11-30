@@ -61,6 +61,8 @@ export class ProcessStripeWebhookUseCase {
       await this.handlePaymentIntentSucceeded(event.data.object as Stripe.PaymentIntent);
     } else if (event.type === 'payment_intent.payment_failed') {
       await this.handlePaymentIntentFailed(event.data.object as Stripe.PaymentIntent);
+    } else if (event.type === 'charge.refunded') {
+      await this.handleChargeRefunded(event.data.object as Stripe.Charge);
     }
 
     await this.webhookEventRepository.markProcessed(provider, providerEventId, this.clock.now());
@@ -91,7 +93,8 @@ export class ProcessStripeWebhookUseCase {
     await this.paymentPort.refundPayment({
       providerPaymentId,
       amountMinor: outcome.amountMinor,
-      idempotencyKey: `booking:${bookingId}:auto_refund`,
+      // Key is per payment intent: one booking can have several payments that need a refund.
+      idempotencyKey: `payment:${providerPaymentId}:auto_refund`,
     });
 
     await this.recordAutoRefund(providerPaymentId, outcome);
@@ -116,7 +119,22 @@ export class ProcessStripeWebhookUseCase {
       const payment = await tx.payment.findUnique({ where: { providerPaymentId } });
 
       // This payment was already processed earlier (retry): do nothing.
-      if (payment && (payment.status === 'succeeded' || payment.status === 'refunded')) {
+      if (
+        payment &&
+        (payment.status === 'succeeded' ||
+          payment.status === 'refunded' ||
+          payment.status === 'partially_refunded')
+      ) {
+        return { kind: 'noop' };
+      }
+
+      // No payment row and the booking is already confirmed: most likely this same event
+      // was confirmed on a previous attempt. Auto-refunding here could return money for a
+      // valid booking, so leave it for manual review instead.
+      if (!payment && booking.status === 'confirmed') {
+        this.logger.error(
+          `Paid ${providerPaymentId} has no payment row and booking ${bookingId} is already confirmed: manual review needed`,
+        );
         return { kind: 'noop' };
       }
 
@@ -195,6 +213,71 @@ export class ProcessStripeWebhookUseCase {
     await this.prisma.payment.updateMany({
       where: { providerPaymentId: paymentIntent.id, status: 'pending' },
       data: { status: 'failed', updatedAt: this.clock.now() },
+    });
+  }
+
+  private async handleChargeRefunded(charge: Stripe.Charge): Promise<void> {
+    const paymentIntentId =
+      typeof charge.payment_intent === 'string' ? charge.payment_intent : charge.payment_intent?.id;
+
+    if (!paymentIntentId) {
+      this.logger.warn(`charge.refunded ${charge.id} has no payment_intent: manual review needed`);
+      return;
+    }
+
+    const amountRefunded = charge.amount_refunded;
+    const now = this.clock.now();
+
+    await this.prisma.$transaction(async (tx) => {
+      const payment = await tx.payment.findUnique({
+        where: { providerPaymentId: paymentIntentId },
+      });
+
+      if (!payment) {
+        this.logger.warn(
+          `Payment not found for refunded charge ${charge.id} (PI: ${paymentIntentId})`,
+        );
+        return;
+      }
+
+      if (payment.status === 'refunded') {
+        return;
+      }
+
+      // Events can arrive out of order: an older event with a smaller refunded amount
+      // must not overwrite a newer, larger one.
+      if (amountRefunded < payment.refundedMinor) {
+        this.logger.warn(
+          `Stale charge.refunded ${charge.id}: ${amountRefunded} < ${payment.refundedMinor}, ignored`,
+        );
+        return;
+      }
+
+      const newStatus = amountRefunded >= payment.amountMinor ? 'refunded' : 'partially_refunded';
+
+      await tx.payment.update({
+        where: { providerPaymentId: paymentIntentId },
+        data: {
+          status: newStatus,
+          refundedMinor: amountRefunded,
+          updatedAt: now,
+        },
+      });
+
+      await tx.outboxEvent.create({
+        data: {
+          aggregateType: 'payment',
+          aggregateId: payment.id,
+          type: 'payment.refunded',
+          payload: {
+            paymentId: payment.id,
+            bookingId: payment.bookingId,
+            providerPaymentId: paymentIntentId,
+            amountRefunded,
+            refundedAt: now,
+          },
+        },
+      });
     });
   }
 }
