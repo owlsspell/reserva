@@ -11,18 +11,19 @@ const SWEEP_MAX_BATCHES = 20;
 @Injectable()
 export class HoldExpiryService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(HoldExpiryService.name);
+  private readonly redisUrl: string;
   private expiryQueue: Queue;
   private worker: Worker | null = null;
   private sweeperTimer: NodeJS.Timeout | null = null;
-  private sweeping = false;
+  private currentSweep: Promise<number> | null = null;
 
   constructor(
     @Inject(BOOKING_REPOSITORY) private readonly bookingRepository: BookingRepository,
     private readonly configService: ConfigService,
   ) {
-    const redisUrl = this.configService.get<string>('REDIS_URL') ?? 'redis://localhost:6379';
+    this.redisUrl = this.configService.get<string>('REDIS_URL') ?? 'redis://localhost:6379';
     this.expiryQueue = new Queue('reserva-holds', {
-      connection: { url: redisUrl },
+      connection: { url: this.redisUrl },
     });
     // Without a listener an ioredis connection error is an unhandled 'error' event.
     this.expiryQueue.on('error', (err) => {
@@ -31,8 +32,6 @@ export class HoldExpiryService implements OnModuleInit, OnModuleDestroy {
   }
 
   onModuleInit(): void {
-    const redisUrl = this.configService.get<string>('REDIS_URL') ?? 'redis://localhost:6379';
-
     // Start Worker for 'booking.expire' delayed jobs
     this.worker = new Worker(
       'reserva-holds',
@@ -45,7 +44,7 @@ export class HoldExpiryService implements OnModuleInit, OnModuleDestroy {
           }
         }
       },
-      { connection: { url: redisUrl } },
+      { connection: { url: this.redisUrl } },
     );
 
     this.worker.on('error', (err) => {
@@ -74,18 +73,37 @@ export class HoldExpiryService implements OnModuleInit, OnModuleDestroy {
     if (this.worker) {
       await this.worker.close();
     }
+    // Let a sweep that is already running finish its current batch.
+    if (this.currentSweep) {
+      await this.currentSweep.catch(() => undefined);
+    }
     await this.expiryQueue.close();
     this.logger.log('HoldExpiryService destroyed');
   }
 
   async scheduleExpiry(bookingId: string, holdExpiresAt: Date): Promise<void> {
-    const delay = Math.max(0, holdExpiresAt.getTime() - Date.now());
+    const delay = Math.max(0, holdExpiresAt.getTime() - Date.now()) + 1_000;
+    const jobId = `expire-${bookingId}`;
+
+    // BullMQ silently ignores add() when a job with this id already exists (e.g. a failed one kept
+    // by removeOnFail, or a delayed one with an old delay after the hold was extended).
+    // Remove such a job first so the new delay really applies. An active job can't be removed; the sweeper covers it.
+    try {
+      const existing = await this.expiryQueue.getJob(jobId);
+      if (existing && (await existing.getState()) !== 'active') {
+        await existing.remove();
+      }
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`Could not replace existing expiry job ${jobId}: ${msg}`);
+    }
+
     await this.expiryQueue.add(
       'booking.expire',
       { bookingId },
       {
         delay,
-        jobId: `expire-${bookingId}`,
+        jobId,
         attempts: 5,
         backoff: { type: 'exponential', delay: 1_000 },
         removeOnComplete: true,
@@ -94,11 +112,16 @@ export class HoldExpiryService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  async runSweeper(): Promise<number> {
+  runSweeper(): Promise<number> {
     // setInterval doesn't wait for the previous tick; never run two sweeps in one process.
-    if (this.sweeping) return 0;
-    this.sweeping = true;
+    if (this.currentSweep) return this.currentSweep;
+    this.currentSweep = this.doSweep().finally(() => {
+      this.currentSweep = null;
+    });
+    return this.currentSweep;
+  }
 
+  private async doSweep(): Promise<number> {
     let total = 0;
     try {
       for (let i = 0; i < SWEEP_MAX_BATCHES; i++) {
@@ -114,8 +137,6 @@ export class HoldExpiryService implements OnModuleInit, OnModuleDestroy {
       const msg = error instanceof Error ? error.message : String(error);
       this.logger.error(`Sweeper failed: ${msg}`);
       return total;
-    } finally {
-      this.sweeping = false;
     }
   }
 }
