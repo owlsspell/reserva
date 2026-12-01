@@ -1,4 +1,5 @@
-import { AvailabilityPolicy, AvailabilityRangeTooLargeError } from './availability.policy';
+import { AvailabilityPolicy } from './availability.policy';
+import { AvailabilityRangeTooLargeError } from './availability-errors';
 import {
   ScheduleRule,
   BlackoutRule,

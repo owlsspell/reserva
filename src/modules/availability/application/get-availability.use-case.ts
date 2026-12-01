@@ -7,8 +7,7 @@ import {
   BOOKING_REPOSITORY,
   BookingRepository,
 } from '../../bookings/application/booking.repository';
-import { AvailabilityPolicy, AvailabilityRangeTooLargeError } from '../domain/availability.policy';
-import { TimeInterval } from '../../resources/domain/opening-hours.policy';
+import { AvailabilityPolicy } from '../domain/availability.policy';
 
 export interface GetAvailabilityQuery {
   from: string;
@@ -81,25 +80,16 @@ export class GetAvailabilityUseCase {
       this.bookingRepository.findActiveOrConfirmedForResource(resourceId, from, to),
     ]);
 
-    let slots: TimeInterval[];
-    try {
-      slots = AvailabilityPolicy.calculateAvailableSlots({
-        from,
-        to,
-        durationMinutes,
-        timezone: props.timezone,
-        schedules,
-        blackouts,
-        existingBookings,
-        notBefore: new Date(), // never offer slots that already started
-      });
-    } catch (err: unknown) {
-      // Only the expected validation error becomes a 400; real bugs stay 500.
-      if (err instanceof AvailabilityRangeTooLargeError) {
-        throw new BadRequestException(err.message);
-      }
-      throw err;
-    }
+    const slots = AvailabilityPolicy.calculateAvailableSlots({
+      from,
+      to,
+      durationMinutes,
+      timezone: props.timezone,
+      schedules,
+      blackouts,
+      existingBookings,
+      notBefore: new Date(), // never offer slots that already started
+    });
 
     return {
       resourceId: props.id,

@@ -4,6 +4,7 @@ import {
   BlackoutRule,
   TimeInterval,
 } from '../../resources/domain/opening-hours.policy';
+import { AvailabilityRangeTooLargeError } from './availability-errors';
 
 export interface CalculateAvailabilityParams {
   from: Date;
@@ -16,14 +17,6 @@ export interface CalculateAvailabilityParams {
   existingBookings: TimeInterval[];
   /** Slots starting before this moment are not offered (usually "now"). */
   notBefore?: Date;
-}
-
-/** Thrown when the requested range is longer than allowed. Lets callers map it to a 400 without catching real bugs. */
-export class AvailabilityRangeTooLargeError extends Error {
-  constructor(maxDays: number) {
-    super(`Availability range cannot exceed ${maxDays} days`);
-    this.name = 'AvailabilityRangeTooLargeError';
-  }
 }
 
 export abstract class AvailabilityPolicy {
