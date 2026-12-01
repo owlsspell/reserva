@@ -736,6 +736,9 @@
           "200": {
             "description": "List of available slots"
           },
+          "304": {
+            "description": "Not modified (ETag match)"
+          },
           "400": {
             "description": "Invalid query parameters or range > 31 days"
           },
