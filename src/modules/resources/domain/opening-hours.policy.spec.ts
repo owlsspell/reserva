@@ -7,7 +7,7 @@ describe('OpeningHoursPolicy', () => {
     const schedules: ScheduleRule[] = [
       { weekday: 1, opensAt: '09:00', closesAt: '17:00' }, // Monday
     ];
-    // Monday 2026-03-30 10:00:00 UTC+3 (Kyiv is UTC+3 in summer)
+    // Monday 2026-03-30 10:00 local (Kyiv is UTC+3 after the March 29 DST switch)
     // 10:00 local time = 07:00 UTC
     const start = new Date('2026-03-30T07:00:00.000Z');
     const end = new Date('2026-03-30T08:00:00.000Z');
@@ -65,18 +65,37 @@ describe('OpeningHoursPolicy', () => {
     expect(result).toBe(false);
   });
 
-  it('should handle DST transition days correctly in Europe/Kyiv', () => {
-    // In 2026, spring forward in Ukraine is usually last Sunday of March (March 29, 2026 at 03:00 -> 04:00)
+  describe('DST transition day in Europe/Kyiv (Sunday 2026-03-29)', () => {
+    // At 03:00 local (01:00 UTC) clocks jump to 04:00: UTC+2 before, UTC+3 after.
     const schedules: ScheduleRule[] = [
       { weekday: 0, opensAt: '02:30', closesAt: '05:30' }, // Sunday
     ];
-    // March 29, 2026 is Sunday. At 03:00 local time, clocks go forward to 04:00.
-    // Let's test a slot on that day.
-    const start = new Date('2026-03-29T01:00:00.000Z'); // 03:00 local before shift (UTC+2)
-    const end = new Date('2026-03-29T02:00:00.000Z');
 
-    const result = OpeningHoursPolicy.isWithinOpeningHours({ start, end }, timezone, schedules, []);
+    it('accepts an interval after the switch (01:00Z-02:00Z = 04:00-05:00 local)', () => {
+      const start = new Date('2026-03-29T01:00:00.000Z');
+      const end = new Date('2026-03-29T02:00:00.000Z');
 
-    expect(typeof result).toBe('boolean');
+      expect(OpeningHoursPolicy.isWithinOpeningHours({ start, end }, timezone, schedules, [])).toBe(
+        true,
+      );
+    });
+
+    it('accepts an interval spanning the switch (00:30Z-01:30Z = 02:30-04:30 local)', () => {
+      const start = new Date('2026-03-29T00:30:00.000Z');
+      const end = new Date('2026-03-29T01:30:00.000Z');
+
+      expect(OpeningHoursPolicy.isWithinOpeningHours({ start, end }, timezone, schedules, [])).toBe(
+        true,
+      );
+    });
+
+    it('rejects an interval before opening (00:00Z-01:00Z = 02:00-03:00 local)', () => {
+      const start = new Date('2026-03-29T00:00:00.000Z');
+      const end = new Date('2026-03-29T01:00:00.000Z');
+
+      expect(OpeningHoursPolicy.isWithinOpeningHours({ start, end }, timezone, schedules, [])).toBe(
+        false,
+      );
+    });
   });
 });

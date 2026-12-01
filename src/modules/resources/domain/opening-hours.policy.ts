@@ -39,6 +39,30 @@ const WEEKDAY_MAP: Record<string, number> = {
   Sat: 6,
 };
 
+/**
+ * Creating an Intl.DateTimeFormat is expensive, and availability calculation calls
+ * toLocalTime thousands of times per request, so formatters are cached per timezone.
+ */
+const formatterCache = new Map<string, Intl.DateTimeFormat>();
+
+function getFormatter(timezone: string): Intl.DateTimeFormat {
+  let formatter = formatterCache.get(timezone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone,
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+      hourCycle: 'h23', // avoids "24" instead of "00" at midnight
+      weekday: 'short',
+    });
+    formatterCache.set(timezone, formatter);
+  }
+  return formatter;
+}
+
 export abstract class OpeningHoursPolicy {
   /**
    * Checks if a given UTC time interval [start, end) is completely within the resource's
@@ -105,18 +129,7 @@ export abstract class OpeningHoursPolicy {
   }
 
   static toLocalTime(date: Date, timezone: string): LocalTime {
-    const formatter = new Intl.DateTimeFormat('en-US', {
-      timeZone: timezone,
-      year: 'numeric',
-      month: 'numeric',
-      day: 'numeric',
-      hour: 'numeric',
-      minute: 'numeric',
-      hourCycle: 'h23', // avoids "24" instead of "00" at midnight
-      weekday: 'short',
-    });
-
-    const parts = formatter.formatToParts(date);
+    const parts = getFormatter(timezone).formatToParts(date);
     const get = (type: Intl.DateTimeFormatPartTypes): string =>
       parts.find((p) => p.type === type)?.value ?? '';
 
