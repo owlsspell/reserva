@@ -1,4 +1,5 @@
 import { Booking, BookingStatus } from '../domain/booking';
+import { TimeInterval } from '../../resources/domain/opening-hours.policy';
 
 export interface BookingRepository {
   createHold(
@@ -31,6 +32,11 @@ export interface BookingRepository {
   ): Promise<Booking | null>;
   expireStaleHoldsBatch(limit?: number): Promise<number>;
   expireBooking(bookingId: string): Promise<boolean>;
+  findActiveOrConfirmedForResource(
+    resourceId: string,
+    from: Date,
+    to: Date,
+  ): Promise<TimeInterval[]>;
 }
 
 export const BOOKING_REPOSITORY = Symbol('BOOKING_REPOSITORY');

@@ -1,3 +1,4 @@
+import { TimeInterval } from '../../resources/domain/opening-hours.policy';
 import { Injectable } from '@nestjs/common';
 import { BookingRepository } from '../application/booking.repository';
 import { Booking, BookingStatus } from '../domain/booking';
@@ -313,5 +314,23 @@ export class PrismaBookingRepository implements BookingRepository {
       `,
     );
     return count > 0;
+  }
+
+  async findActiveOrConfirmedForResource(
+    resourceId: string,
+    from: Date,
+    to: Date,
+  ): Promise<TimeInterval[]> {
+    const records = await this.prisma.booking.findMany({
+      where: {
+        resourceId,
+        startsAt: { lt: to },
+        endsAt: { gt: from },
+        OR: [{ status: 'confirmed' }, { status: 'held', holdExpiresAt: { gt: new Date() } }],
+      },
+      select: { startsAt: true, endsAt: true },
+    });
+
+    return records.map((r) => ({ start: r.startsAt, end: r.endsAt }));
   }
 }

@@ -688,6 +688,66 @@
           "Webhooks"
         ]
       }
+    },
+    "/resources/{id}/availability": {
+      "get": {
+        "operationId": "AvailabilityController_getAvailability",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "description": "Start of availability query range (ISO 8601)",
+            "schema": {
+              "example": "2026-03-01T00:00:00Z",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "description": "End of availability query range (ISO 8601, max 31 days)",
+            "schema": {
+              "example": "2026-03-08T00:00:00Z",
+              "type": "string"
+            }
+          },
+          {
+            "name": "durationMinutes",
+            "required": false,
+            "in": "query",
+            "description": "Slot duration in minutes",
+            "schema": {
+              "example": 60,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of available slots"
+          },
+          "400": {
+            "description": "Invalid query parameters or range > 31 days"
+          },
+          "404": {
+            "description": "Resource not found"
+          }
+        },
+        "summary": "Get available time slots for a resource",
+        "tags": [
+          "resources"
+        ]
+      }
     }
   },
   "info": {

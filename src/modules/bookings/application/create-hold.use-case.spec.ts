@@ -4,6 +4,7 @@ import { GetResourceUseCase } from '../../resources/application/get-resource.use
 import { Clock } from '../../../common/time/clock';
 import { HoldLimitReachedError, SlotUnavailableError } from '../domain/booking-errors';
 import { Booking } from '../domain/booking';
+import { TimeInterval } from '../../resources/domain/opening-hours.policy';
 
 class FakeClock implements Clock {
   constructor(private currentTime: Date) {}
@@ -41,6 +42,10 @@ class FakeBookingRepository implements BookingRepository {
 
   async expireBooking(): Promise<boolean> {
     return false;
+  }
+
+  async findActiveOrConfirmedForResource(): Promise<TimeInterval[]> {
+    return [];
   }
 }
 

@@ -14,6 +14,7 @@ import { BookingsModule } from './modules/bookings/bookings.module';
 import { OutboxModule } from './modules/outbox/outbox.module';
 import { PaymentsModule } from './modules/payments/payments.module';
 import { WebhooksModule } from './modules/webhooks/webhooks.module';
+import { AvailabilityModule } from './modules/availability/availability.module';
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { WebhooksModule } from './modules/webhooks/webhooks.module';
     OutboxModule,
     PaymentsModule,
     WebhooksModule,
+    AvailabilityModule,
     LoggerModule.forRoot({
       pinoHttp: {
         transport:
