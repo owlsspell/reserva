@@ -8,6 +8,7 @@ import {
   BookingRepository,
 } from '../../bookings/application/booking.repository';
 import { AvailabilityPolicy } from '../domain/availability.policy';
+import { AVAILABILITY_CACHE, AvailabilityCachePort } from './availability-cache.port';
 
 export interface GetAvailabilityQuery {
   from: string;
@@ -29,12 +30,14 @@ export interface AvailabilityResponse {
 
 const DEFAULT_DURATION_MINUTES = 60;
 const MAX_DURATION_MINUTES = 24 * 60;
+const CACHE_TTL_SECONDS = 10;
 
 @Injectable()
 export class GetAvailabilityUseCase {
   constructor(
     @Inject(RESOURCE_REPOSITORY) private readonly resourceRepository: ResourceRepository,
     @Inject(BOOKING_REPOSITORY) private readonly bookingRepository: BookingRepository,
+    @Inject(AVAILABILITY_CACHE) private readonly availabilityCache: AvailabilityCachePort,
   ) {}
 
   async execute(resourceId: string, query: GetAvailabilityQuery): Promise<AvailabilityResponse> {
@@ -74,6 +77,20 @@ export class GetAvailabilityUseCase {
       throw new BadRequestException('"from" must be earlier than "to"');
     }
 
+    // Normalized key: the same instant always maps to the same key, and raw user input never reaches Redis.
+    const queryKey = `${from.toISOString()}:${to.toISOString()}:${durationMinutes}`;
+
+    // The version MUST be read before touching the DB. If an invalidation happens while we compute,
+    // the result is written under the old version, which nobody reads anymore.
+    const version = await this.availabilityCache.getVersion(resourceId);
+
+    if (version !== null) {
+      const cached = await this.availabilityCache.get(resourceId, version, queryKey);
+      if (cached) {
+        return cached;
+      }
+    }
+
     const [schedules, blackouts, existingBookings] = await Promise.all([
       this.resourceRepository.getSchedules(resourceId),
       this.resourceRepository.getBlackouts(resourceId),
@@ -91,7 +108,7 @@ export class GetAvailabilityUseCase {
       notBefore: new Date(), // never offer slots that already started
     });
 
-    return {
+    const result: AvailabilityResponse = {
       resourceId: props.id,
       timezone: props.timezone,
       durationMinutes,
@@ -100,5 +117,11 @@ export class GetAvailabilityUseCase {
         endsAt: s.end.toISOString(),
       })),
     };
+
+    if (version !== null) {
+      await this.availabilityCache.set(resourceId, version, queryKey, result, CACHE_TTL_SECONDS);
+    }
+
+    return result;
   }
 }
