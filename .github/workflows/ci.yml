@@ -49,9 +49,9 @@ jobs:
         run: pnpm prisma migrate deploy
         env:
           DATABASE_URL: ${{ env.DATABASE_URL_TEST }}
-      # - run: pnpm test:integration
-      # - run: pnpm test:e2e
       - run: pnpm test:db:migrate
       - run: pnpm test:integration
+      - run: pnpm test:concurrency
+      # - run: pnpm test:e2e
       - name: OpenAPI drift check
         run: pnpm openapi:export && git diff --exit-code openapi.json
