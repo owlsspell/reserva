@@ -23,7 +23,7 @@ export const envSchema = z.object({
   SMTP_PORT: z.coerce.number().default(1025),
   MAIL_FROM: z.string().default('Reserva <no-reply@reserva.local>'),
 
-  CORS_ORIGINS: z.string().default('http://localhost:5173'),
+  CORS_ORIGINS: z.string().default('http://localhost:5173,http://localhost:4200'),
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -18,7 +18,7 @@ describe('validateEnv', () => {
     SMTP_HOST: 'localhost',
     SMTP_PORT: '1025',
     MAIL_FROM: 'Reserva <no-reply@reserva.local>',
-    CORS_ORIGINS: 'http://localhost:5173',
+    CORS_ORIGINS: 'http://localhost:5173,http://localhost:4200',
   };
 
   it('should validate and coerce valid environment variables', () => {

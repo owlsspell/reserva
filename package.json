@@ -104,6 +104,9 @@
     "transform": {
       "^.+\\.(t|j)s$": "ts-jest"
     },
+    "transformIgnorePatterns": [
+      "node_modules/(?!\\.pnpm|@nestjs/swagger)"
+    ],
     "collectCoverageFrom": [
       "**/*.(t|j)s"
     ],
